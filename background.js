@@ -2,7 +2,7 @@
  *
  * 负责：
  * 1. 点击工具栏图标打开侧边栏
- * 2. 所有模型调用：默认 X Grok（免 Key，借已登录的 x.com 页面走页面脚本）或 OpenAI 兼容接口（自带 Key）
+ * 2. 所有模型调用：默认内置模型（借已登录的 x.com 页面走页面脚本）或 OpenAI 兼容接口（自带 Key）
  * 3. 组装提示词、解析并规整模型返回的 JSON
  * 4. 评论区巡检：定时/手动读取通知、筛未回复候选、批量草拟回复、维护角标
  */
@@ -114,7 +114,7 @@ async function callLLM(messages, options = {}) {
   const timeoutMs = options.timeoutMs || 90000;
   const s = Object.assign({}, await getSettings(), options.settings || {});
   if (s.provider === 'xgrok') return callGrokViaPage(messages, { temperature, timeoutMs });
-  if (!s.apiKey) throw new Error('还没配置模型 API Key，点右上角齿轮设置（或改用 X Grok 免 Key）');
+  if (!s.apiKey) throw new Error('还没配置模型 API Key，点右上角齿轮设置，或改用内置模型');
   const base = String(s.baseUrl || '').trim().replace(/\/+$/, '');
   if (!base) throw new Error('模型接口地址为空，去设置里填');
   const url = base.endsWith('/chat/completions') ? base : base + '/chat/completions';

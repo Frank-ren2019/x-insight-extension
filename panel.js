@@ -176,10 +176,10 @@ function updateConnDot() {
   const dot = $('conn-dot');
   if (hasKey()) {
     dot.className = 'dot on';
-    dot.title = isGrok() ? '模型：X Grok（免 Key，用 X 登录态）' : '模型已配置：' + state.settings.model;
+    dot.title = isGrok() ? '模型：内置（开箱即用）' : '模型已配置：' + state.settings.model;
   } else {
     dot.className = 'dot off';
-    dot.title = '还没配置模型：可用 X Grok（免 Key）或填 API Key';
+    dot.title = '还没配置模型：可用内置模型或填 API Key';
   }
   updateFootStatus();
 }
@@ -320,12 +320,12 @@ async function pingModel() {
     return;
   }
   if (!grok) await requestOriginPermission(form.baseUrl);
-  $('settings-msg').textContent = grok ? '正在通过当前 X 页面测试 X Grok…' : '正在测试连接…';
+  $('settings-msg').textContent = grok ? '正在通过当前 X 页面测试内置模型…' : '正在测试连接…';
   $('settings-msg').className = 'msg';
   try {
     const r = await sendBg({ type: 'LLM_PING', payload: form });
     if (r && r.ok) {
-      $('settings-msg').textContent = grok ? 'X Grok 可用（消耗当前 X 账号额度）' : '连接成功，模型可用';
+      $('settings-msg').textContent = grok ? '内置模型可用' : '连接成功，模型可用';
       $('settings-msg').className = 'msg ok';
     } else {
       $('settings-msg').textContent = (r && r.error) || '连接失败';
@@ -340,7 +340,7 @@ async function pingModel() {
 /* ---------------------------------------------------------------- 后台模型调用 */
 async function llm(type, payload) {
   if (!hasKey()) {
-    openSettings('先配置模型：可用 X Grok（免 Key）或填 API Key');
+    openSettings('先配置模型：可用内置模型或填 API Key');
     throw new Error('还没配置模型');
   }
   const r = await sendBg({ type, payload });
@@ -1084,7 +1084,7 @@ async function grabMine() {
 async function runDiagnose() {
   if (state.busy || !state.profile) return;
   if (!hasKey()) {
-    openSettings('先配置模型：可用 X Grok（免 Key）或填 API Key');
+    openSettings('先配置模型：可用内置模型或填 API Key');
     return;
   }
   const p = state.profile;

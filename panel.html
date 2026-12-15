@@ -41,11 +41,11 @@
 
       <div class="settings-card">
         <div class="settings-title">模型</div>
-        <p class="hint">默认用 X Grok：不填 Key，借你已登录的 x.com 页面调用，消耗该 X 账号自带的 Grok 额度。也可以切到自定义接口，用你自己的 API Key。</p>
+        <p class="hint">内置模型开箱即用，无需配置。也可切换到自定义接口，填入你自己的 API Key。</p>
         <label class="field">
           <span>服务商</span>
           <select id="in-preset">
-            <option value="xgrok">X Grok（免 Key · 用 X 登录态）</option>
+            <option value="xgrok">内置模型（开箱即用）</option>
             <option value="deepseek">DeepSeek（自带 Key）</option>
             <option value="openai">OpenAI（自带 Key）</option>
             <option value="moonshot">Moonshot（Kimi）</option>
@@ -56,7 +56,7 @@
           </select>
         </label>
         <div id="xgrok-note" class="hint hidden" style="margin:0 0 10px">
-          使用条件：打开一个 x.com 页面并保持登录。额度用完或签名失败时，会提示切换自带 Key。不保存聊天记录（临时会话）。
+          使用条件：打开一个 x.com 页面并保持登录。额度用完或暂时不可用时，可切换到自定义接口。不保存聊天记录（临时会话）。
         </div>
         <div id="api-fields">
           <label class="field">

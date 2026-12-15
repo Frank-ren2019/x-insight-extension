@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>隐私政策 · X 灵感雷达</title>
+<style>
+  :root { color-scheme: light; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", "Segoe UI", sans-serif; line-height: 1.7; color: #1f2430; background: #f6f7f9; }
+  main { max-width: 800px; margin: 0 auto; padding: 48px 24px 80px; }
+  header h1 { font-size: 28px; margin: 0 0 6px; }
+  header p { color: #667085; margin: 0 0 8px; }
+  .badge { display: inline-block; font-size: 12px; color: #1769c2; background: #e8f2ff; border-radius: 20px; padding: 2px 12px; margin-bottom: 28px; }
+  section { background: #fff; border: 1px solid #e6e8ec; border-radius: 12px; padding: 22px 26px; margin-bottom: 16px; }
+  h2 { font-size: 18px; margin: 0 0 12px; }
+  h3 { font-size: 15px; margin: 18px 0 6px; }
+  p, li { font-size: 14.5px; color: #344054; }
+  ul { margin: 6px 0 0; padding-left: 20px; }
+  li { margin-bottom: 4px; }
+  .en { color: #667085; font-size: 13.5px; }
+  .en h2 { font-size: 16px; color: #475467; }
+  code { background: #f2f4f7; padding: 1px 6px; border-radius: 5px; font-size: 13px; }
+  footer { text-align: center; color: #98a2b3; font-size: 12px; margin-top: 32px; }
+  .hl { background: #fffbeb; border-color: #fde68a; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>隐私政策</h1>
+    <p>X 灵感雷达 · X Insight Radar</p>
+    <p class="en">Last updated: December 15, 2026 · Developer: FrankRenx</p>
+    <span class="badge">数据仅存本机 · 无账号 · 无后端</span>
+  </header>
+
+  <section class="hl">
+    <h2>一句话总结</h2>
+    <p>本扩展不使用任何开发者服务器，不收集、不上传你的个人信息。设置、草稿、灵感等数据都保存在你自己的浏览器里，卸载扩展即全部清除。</p>
+    <p class="en">This extension uses no developer server. It does not collect or upload your personal data. All settings, drafts and ideas stay in your own browser and are removed when you uninstall.</p>
+  </section>
+
+  <section>
+    <h2>我们存储什么 / What we store</h2>
+    <p>以下数据仅保存在浏览器的 <code>chrome.storage.local</code> 中，不会离开你的设备：</p>
+    <ul>
+      <li>模型与巡检设置、时间窗、黑名单</li>
+      <li>拆解历史、灵感库、回复草稿</li>
+      <li>读取过的账号数据与热帖缓存</li>
+      <li>已回复 / 已跳过的记账标记</li>
+    </ul>
+    <p class="en">Settings, analysis history, idea library, reply drafts, cached post data and reply-state markers are stored locally in <code>chrome.storage.local</code> only. Nothing is sent to us.</p>
+  </section>
+
+  <section>
+    <h2>我们读取什么 / What we read</h2>
+    <ul>
+      <li>仅在 <code>x.com</code> 与 <code>twitter.com</code> 页面上读取你当前已加载的帖子、趋势、通知 / 提及内容，用于生成分析和草稿。</li>
+      <li>不会读取其他网站的浏览内容；不会读取密码、 Cookie 内容或支付信息。</li>
+    </ul>
+    <p class="en">We only read post, trend and notification content already loaded on x.com / twitter.com, for the purpose of generating analysis and drafts. We never read other websites, passwords, cookie contents or payment data.</p>
+  </section>
+
+  <section>
+    <h2>文本生成如何工作 / How text generation works</h2>
+    <p>功能默认使用「内置模型」：它复用你当前已登录的 X 页面会话调用 X 自身的文本生成能力，属于临时会话，不保存聊天记录，内容不会发送到本扩展开发者的任何服务器。额度或签名不可用时会提示你切换方式。</p>
+    <p>如果你在设置里主动切换到自定义 API，那么提示词会发送到你所填写的第三方接口（如 DeepSeek、OpenAI 等），并受该服务商的隐私政策约束；API Key 只保存在本机。</p>
+    <p class="en">By default, text generation reuses your existing X session to call X's own capability in a temporary session; no chat history is stored and nothing is sent to the developer. If you opt in to a custom API, prompts are sent to the provider you configure and are governed by that provider's policy. Your API key stays on your device.</p>
+  </section>
+
+  <section>
+    <h2>发送与关注 / Sending &amp; following</h2>
+    <p>草稿<strong>不会自动发送</strong>。只有你点击「直接回复」并再次确认后，才会借用当前登录会话发出这一条回复。「一键关注」同样只在你主动点击时执行，且已关注时不会重复操作。</p>
+    <p class="en">Drafts are never sent automatically. A reply is posted only after you click "直接回复" and confirm again. Following an author happens only when you actively click, and is skipped if already followed.</p>
+  </section>
+
+  <section>
+    <h2>权限用途 / Permissions</h2>
+    <ul>
+      <li><code>storage</code>：保存本地设置与草稿。</li>
+      <li><code>scripting</code>：向 X 页面注入面板与页面脚本。</li>
+      <li><code>alarms</code>：实现可选的定时巡检提醒。</li>
+      <li><code>x.com / twitter.com</code> 主机权限：读取页面内容、嵌入面板、调用页面自身接口。</li>
+      <li>可选主机权限（自定义 API 地址、localhost）：仅在你配置第三方接口时用于连通测试。</li>
+    </ul>
+    <p class="en"><code>storage</code> for local settings; <code>scripting</code> to inject the panel; <code>alarms</code> for optional periodic checks; x.com host access for page embedding and reading; optional host access only for user-configured API endpoints.</p>
+  </section>
+
+  <section>
+    <h2>分享与儿童隐私 / Sharing &amp; children</h2>
+    <p>我们不出售、不分享任何数据给第三方。本扩展不面向 13 岁以下儿童，也不会有意收集其信息。</p>
+    <p class="en">We do not sell or share any data. This extension is not directed at children under 13, and we do not knowingly collect their information.</p>
+  </section>
+
+  <section>
+    <h2>删除与联系 / Removal &amp; contact</h2>
+    <p>卸载扩展即删除全部本地数据；面板内也可逐条删除历史、灵感和草稿。如有疑问，请通过 GitHub 仓库 <code>Frank-ren2019/x-insight-extension</code> 的 Issue 联系开发者。</p>
+    <p class="en">Uninstalling the extension removes all local data. You can also delete individual items in the panel. Questions: open an issue at <code>Frank-ren2019/x-insight-extension</code>.</p>
+  </section>
+
+  <footer>© 2026 FrankRenx · X 灵感雷达</footer>
+</main>
+</body>
+</html>

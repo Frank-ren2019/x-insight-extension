@@ -17,19 +17,19 @@
 
 **我的 · 账号数据诊断**
 
-![我的页面：账号数据与诊断](screenshots/xpanel_mine.png)
+![我的页面：账号数据与诊断](screenshots/store_3_diagnose.png)
 
 **拆解 · 一条帖子拆成可执行草稿**
 
-![拆解页面：帖子解读与草稿](screenshots/xpanel_analyze.png)
+![拆解页面：帖子解读与草稿](screenshots/store_1_analyze.png)
 
 **热点 · 热帖雷达与灵感生成**
 
-![热点页面：热帖雷达与创作角度](screenshots/xpanel_hot_radar.png)
+![热点页面：热帖雷达与创作角度](screenshots/store_2_radar.png)
 
 **回复 · 评论区巡检与草稿**
 
-![回复页面：待回复候选与草稿](screenshots/xpanel_reply.png)
+![回复页面：待回复候选与草稿](screenshots/store_4_reply.png)
 
 ## 安装
 
