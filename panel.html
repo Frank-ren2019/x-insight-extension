@@ -1,0 +1,246 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>X 灵感雷达</title>
+  <link rel="stylesheet" href="panel.css">
+</head>
+<body>
+  <div id="app">
+    <header class="top">
+      <div class="brand">
+        <span class="logo">X</span>
+        <span class="brand-name">灵感雷达</span>
+      </div>
+      <div class="top-right">
+        <div id="hdr-account" class="hdr-account hidden" title="当前账号">
+          <img id="hdr-avatar" alt="">
+          <span id="hdr-handle"></span>
+        </div>
+        <span id="conn-dot" class="dot off" title="模型未配置"></span>
+        <button id="btn-settings" class="icon-btn" type="button" title="设置">⚙</button>
+        <button id="btn-close" class="icon-btn hidden" type="button" title="收起面板">✕</button>
+      </div>
+    </header>
+
+    <nav class="tabs" id="tabs">
+      <button class="tab active" data-tab="mine" type="button">我的</button>
+      <button class="tab" data-tab="analyze" type="button">拆解</button>
+      <button class="tab" data-tab="hot" type="button">热点</button>
+      <button class="tab" data-tab="ideas" type="button">灵感</button>
+      <button class="tab" data-tab="reply" type="button">回复<span id="reply-badge" class="tab-badge hidden">0</span></button>
+    </nav>
+
+    <!-- 设置 -->
+    <section id="view-settings" class="view hidden">
+      <div class="view-head">
+        <h2>设置</h2>
+        <button id="btn-settings-back" class="link-btn" type="button">返回</button>
+      </div>
+
+      <div class="settings-card">
+        <div class="settings-title">模型</div>
+        <p class="hint">默认用 X Grok：不填 Key，借你已登录的 x.com 页面调用，消耗该 X 账号自带的 Grok 额度。也可以切到自定义接口，用你自己的 API Key。</p>
+        <label class="field">
+          <span>服务商</span>
+          <select id="in-preset">
+            <option value="xgrok">X Grok（免 Key · 用 X 登录态）</option>
+            <option value="deepseek">DeepSeek（自带 Key）</option>
+            <option value="openai">OpenAI（自带 Key）</option>
+            <option value="moonshot">Moonshot（Kimi）</option>
+            <option value="siliconflow">硅基流动</option>
+            <option value="openrouter">OpenRouter</option>
+            <option value="dashscope">通义千问（DashScope）</option>
+            <option value="custom">自定义</option>
+          </select>
+        </label>
+        <div id="xgrok-note" class="hint hidden" style="margin:0 0 10px">
+          使用条件：打开一个 x.com 页面并保持登录。额度用完或签名失败时，会提示切换自带 Key。不保存聊天记录（临时会话）。
+        </div>
+        <div id="api-fields">
+          <label class="field">
+            <span>接口地址（OpenAI 兼容，通常以 /v1 结尾）</span>
+            <input id="in-base" type="url" placeholder="https://api.deepseek.com/v1" autocomplete="off">
+          </label>
+          <label class="field">
+            <span>API Key</span>
+            <input id="in-key" type="password" placeholder="sk-..." autocomplete="off">
+          </label>
+          <label class="field">
+            <span>模型名</span>
+            <input id="in-model" type="text" placeholder="deepseek-chat" autocomplete="off">
+          </label>
+        </div>
+        <div class="row gap">
+          <button id="btn-ping" type="button">测试连接</button>
+        </div>
+        <div id="settings-msg" class="msg"></div>
+      </div>
+
+      <div class="settings-card">
+        <div class="settings-title">回复巡检</div>
+        <p class="hint">巡检评论区和 @，筛出没回复的再批量草拟。草稿只保存在本机，不会自动发送。</p>
+        <div class="row gap rg-opts">
+          <label class="check"><span>时间窗</span>
+            <select id="rg-window">
+              <option value="12">12 小时</option>
+              <option value="24" selected>24 小时</option>
+              <option value="48">48 小时</option>
+              <option value="72">72 小时</option>
+              <option value="168">7 天</option>
+            </select>
+          </label>
+          <label class="check"><span>每次</span>
+            <select id="rg-batch">
+              <option value="3">3 条</option>
+              <option value="5" selected>5 条</option>
+              <option value="8">8 条</option>
+              <option value="10">10 条</option>
+            </select>
+          </label>
+        </div>
+        <label class="check rg-auto-row"><input id="rg-auto" type="checkbox" checked><span>自动巡检（每 15 分钟，开着 x.com 页面时生效）</span></label>
+      </div>
+
+      <div class="row gap">
+        <button id="btn-save" class="primary" type="button">保存设置</button>
+      </div>
+      <div class="hint" style="margin-top:10px">选自定义接口时，保存会向 Chrome 申请访问该接口域名的权限，只用于发模型请求。卸载扩展后配置一并清除。</div>
+    </section>
+
+    <!-- 我的 -->
+    <section id="tab-mine" class="view">
+      <div id="mine-empty" class="card empty-card">
+        <div class="empty-icon">◎</div>
+        <div class="empty-title">还没读到你的账号</div>
+        <div class="hint">打开你的 X 主页（x.com/你的用户名），这里会显示头像、粉丝数、近期帖子和互动数据。</div>
+        <div style="margin-top:10px"><button id="btn-go-me" class="primary" type="button">打开我的主页</button></div>
+      </div>
+      <div id="mine-content" class="hidden">
+        <div class="card profile-hero">
+          <div class="pf-top">
+            <div class="pf-avatar-wrap">
+              <img id="pf-avatar" class="pf-avatar" alt="">
+              <span id="pf-avatar-fallback" class="pf-avatar-fallback">X</span>
+            </div>
+            <div class="pf-id">
+              <div class="pf-name-row">
+                <span id="pf-name" class="pf-name">-</span>
+                <span id="pf-handle" class="pf-handle"></span>
+              </div>
+              <div id="pf-bio" class="pf-bio"></div>
+            </div>
+          </div>
+          <div class="stats-grid" id="pf-stats"></div>
+        </div>
+        <div class="row gap">
+          <button id="btn-diag" class="primary" type="button">AI 诊断我的数据</button>
+          <button id="btn-mine-grab" class="soft-btn" type="button" title="重新读取当前主页数据">↻ 刷新</button>
+        </div>
+        <div id="mine-status" class="status"></div>
+        <div id="diag-result" class="result hidden"></div>
+        <div class="section-title">互动最高的帖子</div>
+        <div id="top-tweets"></div>
+        <div class="section-title">最近帖子</div>
+        <div id="recent-tweets"></div>
+      </div>
+      <div class="usage" id="usage-line"></div>
+    </section>
+
+    <!-- 拆解 -->
+    <section id="tab-analyze" class="view hidden">
+      <div class="card">
+        <div class="row between">
+          <span id="tw-author" class="author">@-</span>
+          <span id="tw-meta" class="meta"></span>
+        </div>
+        <div id="tw-text" class="tweet-text muted">正在读取当前页面…</div>
+        <div class="row between foot">
+          <span id="tw-source" class="source"></span>
+          <button id="btn-grab" class="link-btn" type="button">↻ 重新读取</button>
+        </div>
+      </div>
+
+      <div class="card row between">
+        <label class="check"><input id="chk-comments" type="checkbox" checked><span id="cm-label">带入评论区</span></label>
+        <span id="cm-note" class="hint"></span>
+      </div>
+
+      <button id="btn-analyze" class="primary big" type="button">拆解这条帖</button>
+      <div id="analyze-status" class="status"></div>
+      <div id="analyze-result" class="result hidden"></div>
+
+      <div class="history">
+        <div class="row between">
+          <span class="label">最近拆解</span>
+          <button id="btn-history" class="link-btn" type="button">↻ 刷新</button>
+        </div>
+        <div id="history-list"></div>
+      </div>
+    </section>
+
+    <!-- 热点 -->
+    <section id="tab-hot" class="view hidden">
+      <div class="row between">
+        <div class="row gap" style="margin-bottom:0">
+          <button id="btn-hot-grab" class="soft-btn" type="button" title="读取当前页面已加载的趋势和帖子">↻ 读取当前页热点</button>
+          <button id="btn-go-explore" class="link-btn" type="button">去探索页 →</button>
+        </div>
+        <label class="check"><input id="chk-relevant" type="checkbox"><span>只看相关</span></label>
+      </div>
+      <div id="hot-status" class="status"></div>
+      <div class="section-title">X 趋势</div>
+      <div id="trend-list"></div>
+      <div class="section-title">热帖雷达</div>
+      <div id="radar-hint" class="hint" style="margin:0 2px 4px"></div>
+      <div id="timeline-list"></div>
+      <div id="hot-result" class="result hidden"></div>
+    </section>
+
+    <!-- 灵感库 -->
+    <section id="tab-ideas" class="view hidden">
+      <div class="row between">
+        <span class="section-title" style="margin:0">我的灵感库</span>
+        <span id="ideas-count" class="hint"></span>
+      </div>
+      <div id="ideas-list"></div>
+      <div id="idea-detail" class="result hidden"></div>
+    </section>
+
+    <!-- 回复巡检 -->
+    <section id="tab-reply" class="view hidden">
+      <div class="card">
+        <div class="row between">
+          <span class="label">评论区巡检</span>
+          <span id="rg-meta" class="hint"></span>
+        </div>
+        <p class="hint" style="margin:6px 0 10px">
+          读取最近的评论和 @，筛出还没回复的、过滤黑名单，再批量起草回复。草稿只保存在本机；可复制到 X 手动发，也可以点「直接回复」二次确认后直接发送。
+        </p>
+        <div class="row gap">
+          <button id="btn-rg-scan" class="primary" type="button">立即巡检</button>
+          <button id="btn-rg-open" class="link-btn" type="button">打开通知页 →</button>
+          <button id="btn-rg-settings" class="link-btn" type="button">巡检设置</button>
+        </div>
+      </div>
+      <div id="rg-status" class="status"></div>
+      <div id="rg-list"></div>
+      <div class="section-title">黑名单</div>
+      <div id="rg-blacklist"></div>
+    </section>
+  </div>
+
+  <footer class="foot-bar" id="foot-bar">
+    <span class="foot-status"><span id="foot-dot" class="foot-dot"></span><span id="foot-status-text">已就绪</span></span>
+    <span class="foot-links">
+      <button id="foot-repo" class="foot-link" type="button" title="GitHub 开源仓库">◉ 开源</button>
+      <button id="foot-author" class="foot-link" type="button" title="关注作者">关注作者 ›</button>
+      <button id="foot-star" class="foot-link foot-star" type="button" title="喜欢的话去 GitHub 点个 Star">★ 好评</button>
+    </span>
+  </footer>
+  <script src="radar.js"></script>
+  <script src="reply-guard.js"></script>
+  <script src="panel.js"></script>
+</body>
+</html>
