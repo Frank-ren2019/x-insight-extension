@@ -52,7 +52,7 @@ async function getSettings() {
   const data = await chrome.storage.local.get('settings');
   const stored = data && data.settings ? data.settings : null;
   const merged = Object.assign({}, DEFAULT_SETTINGS, stored || {});
-  // 旧版本只存了 baseUrl/apiKey/model，没有 provider：填过 Key 的继续走自定义接口，否则默认 X Grok
+  // 旧版本只存了 baseUrl/apiKey/model，没有 provider：填过 Key 的继续走自定义接口，否则默认内置模型
   if (!stored || !stored.provider) merged.provider = stored && stored.apiKey ? 'openai-compatible' : 'xgrok';
   return merged;
 }
@@ -95,7 +95,7 @@ async function sendToTab(tabId, msg) {
 
 async function callGrokViaPage(messages, options) {
   const tab = await findXTab();
-  if (!tab || !tab.id) throw new Error('X Grok 需要一个已登录的 x.com 页面：先打开 X，再试一次');
+  if (!tab || !tab.id) throw new Error('内置模型需要一个已登录的 x.com 页面：先打开 X，再试一次');
   const timeoutMs = (options && options.timeoutMs) || 90000;
   const res = await sendToTab(tab.id, {
     type: 'PAGE_CALL',
@@ -103,9 +103,9 @@ async function callGrokViaPage(messages, options) {
     params: { prompt: flattenMessages(messages), timeoutMs },
     timeout: timeoutMs + 8000,
   });
-  if (!res || !res.ok) throw new Error((res && res.error) || 'X Grok 调用失败，刷新 X 页面后再试');
+  if (!res || !res.ok) throw new Error((res && res.error) || '内置模型调用失败，刷新 X 页面后再试');
   const text = res.data && res.data.text;
-  if (!text) throw new Error('X Grok 没返回内容，稍后再试');
+  if (!text) throw new Error('内置模型没返回内容，稍后再试');
   return String(text);
 }
 

@@ -157,7 +157,7 @@ async function loadSettings() {
   const data = await storageGet('settings');
   const stored = data.settings || null;
   const merged = Object.assign({}, DEFAULT_SETTINGS, stored || {});
-  // 旧版本设置没有 provider：填过 Key 的继续用自定义接口，没填过的默认 X Grok
+  // 旧版本设置没有 provider：填过 Key 的继续用自定义接口，没填过的默认内置模型
   if (!stored || !stored.provider) merged.provider = stored && stored.apiKey ? 'openai-compatible' : 'xgrok';
   state.settings = merged;
   updateConnDot();
@@ -1316,7 +1316,7 @@ async function runRGScan() {
   btn.disabled = true;
   setStatus(
     'rg-status',
-    isGrok() ? '正在读取通知并用 X Grok 起草回复（约 20–60 秒）…' : '正在读取通知并起草回复…',
+    isGrok() ? '正在读取通知并起草回复（约 20–60 秒）…' : '正在读取通知并起草回复…',
     ''
   );
   try {
