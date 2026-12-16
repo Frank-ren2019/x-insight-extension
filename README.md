@@ -1,4 +1,6 @@
-# X 灵感雷达
+# X 灵感雷达 · 拆解与热点
+
+> **Chrome 网上应用店已上架**：[X 灵感雷达 · 拆解与热点](https://chromewebstore.google.com/detail/nknmonobmjkcepccklcejcnjdbkifiip?utm_source=item-share-cb) · 扩展 ID：`nknmonobmjkcepccklcejcnjdbkifiip`
 
 > 把创作雷达直接装进 X：拆解爆款、追踪热点、管理灵感、自动盯住没回复的评论——全部在 X 页面右侧栏完成。
 
@@ -33,7 +35,7 @@
 
 ## 安装
 
-**从 Chrome 网上应用店安装**：打开扩展的商店页面，点击「添加至 Chrome」并确认即可。安装后刷新 X 页面，右侧栏搜索框下方会出现「灵感雷达」入口条；点它展开面板，右上角 ✕ 收起。
+**从 Chrome 网上应用店安装**：打开 [X 灵感雷达 · 拆解与热点](https://chromewebstore.google.com/detail/nknmonobmjkcepccklcejcnjdbkifiip?utm_source=item-share-cb)，点击「添加至 Chrome」并确认即可。安装后刷新 X 页面，右侧栏搜索框下方会出现「灵感雷达」入口条；点它展开面板，右上角 ✕ 收起。
 
 > 开发者若需从源码运行，可在 `chrome://extensions` 开启开发者模式后「加载已解压的扩展程序」，选中本目录。
 
