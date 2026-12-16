@@ -599,6 +599,170 @@
     return { ok: true, userId, screenName: name };
   }
 
+  /* ---------------------------------------------------------------- 账号资料解析（纯函数，便于本地单测） */
+  function formatJoined(raw) {
+    const s = String(raw || '').trim();
+    if (!s) return '';
+    const d = new Date(s);
+    if (!Number.isNaN(d.getTime())) {
+      return d.getFullYear() + '年' + (d.getMonth() + 1) + '月加入';
+    }
+    return s;
+  }
+
+  // UserByScreenName 的 data.user.result → 资料字段
+  function parseProfileUser(json) {
+    const root = json && json.data && json.data.user && json.data.user.result;
+    if (!root) return null;
+    const r = root.tweet && root.tweet.rest_id ? root.tweet : root;
+    const legacy = r.legacy || {};
+    const handle = String(legacy.screen_name || '').trim();
+    if (!handle) return null;
+    return {
+      handle,
+      restId: String(r.rest_id || legacy.id_str || ''),
+      name: String(legacy.name || handle),
+      bio: String(legacy.description || ''),
+      location: String(legacy.location || ''),
+      joined: formatJoined(legacy.created_at),
+      followers: Number(legacy.followers_count) || 0,
+      following: Number(legacy.friends_count) || 0,
+      avatar: String(legacy.profile_image_url_https || '').replace(
+        /_normal(\.(jpg|jpeg|png|gif|webp))$/i,
+        '_400x400$1'
+      ),
+    };
+  }
+
+  // 单条推文 result → grabProfile 同构的 { text, created_at, url, metrics }
+  function profileTweetNode(raw, handle) {
+    if (!raw || typeof raw !== 'object') return null;
+    const res = raw.tweet && raw.tweet.rest_id ? raw.tweet : raw;
+    const legacy = res.legacy || {};
+    const id = String(res.rest_id || legacy.id_str || '');
+    if (!id) return null;
+    const note = res.note_tweet && res.note_tweet.note_tweet_results && res.note_tweet.note_tweet_results.result;
+    const text = String((note && note.text) || legacy.full_text || legacy.text || '')
+      .replace(/\r/g, '')
+      .trim();
+    let views = 0;
+    try {
+      const v = res.views && res.views.count !== undefined ? res.views.count : legacy.ext && legacy.ext.views && legacy.ext.views.count;
+      views = Number(v) || 0;
+    } catch (e) { /* 忽略 */ }
+    return {
+      text: text.slice(0, 500),
+      created_at: String(legacy.created_at || ''),
+      url: 'https://x.com/' + String(handle || '') + '/status/' + id,
+      metrics: {
+        likes: Number(legacy.favorite_count) || 0,
+        reposts: Number(legacy.retweet_count) || 0,
+        replies: Number(legacy.reply_count) || 0,
+        quotes: Number(legacy.quote_count) || 0,
+        bookmarks: Number(legacy.bookmark_count) || 0,
+        views: Number.isFinite(views) ? views : 0,
+      },
+    };
+  }
+
+  // UserTweets 的 timeline JSON → 推文数组（任意深度递归找 tweet_results.result）
+  function parseProfileTweets(json, handle) {
+    const out = [];
+    const seenUrl = new Set();
+    const seenObj = new Set();
+    const walk = (obj) => {
+      if (!obj || typeof obj !== 'object' || seenObj.has(obj)) return;
+      seenObj.add(obj);
+      if (Array.isArray(obj)) {
+        for (const item of obj) walk(item);
+        return;
+      }
+      const results = [];
+      if (obj.tweet_results && obj.tweet_results.result) results.push(obj.tweet_results.result);
+      if (obj.tweetResult && obj.tweetResult.result) results.push(obj.tweetResult.result);
+      if (obj.tweetResults && obj.tweetResults.result) results.push(obj.tweetResults.result);
+      for (const r of results) {
+        const node = profileTweetNode(r, handle);
+        if (!node || seenUrl.has(node.url)) continue;
+        seenUrl.add(node.url);
+        out.push(node);
+      }
+      for (const k of Object.keys(obj)) {
+        const v = obj[k];
+        if (v && typeof v === 'object') walk(v);
+      }
+    };
+    walk(json);
+    return out.slice(0, 40);
+  }
+
+  /* ---------------------------------------------------------------- 读取「我的」资料（任意已登录 X 页面） */
+  async function fetchMyProfile(screenName) {
+    const name = String(screenName || '').replace(/^@/, '').trim();
+    if (!name) return { ok: false, error: '缺少你的 X 用户名' };
+    const ct0 = readCookie('ct0');
+    if (!ct0) return { ok: false, error: '没检测到 X 登录会话，请先登录 x.com' };
+    try {
+      // 1) 资料：UserByScreenName
+      const userSpec = gqlUrl('UserByScreenName', {
+        screen_name: name,
+        withSafetyModeUserFields: true,
+      });
+      if (!userSpec) return { ok: false, error: '没定位到 X 的用户资料接口，刷新 X 页面后再试' };
+      const userRes = await xRequest(userSpec.url, { method: 'GET' });
+      if (!userRes.ok) {
+        let msg = '读取账号资料失败（HTTP ' + userRes.status + '）';
+        if (userRes.status === 429) msg = '读取太频繁，被 X 限流了，稍后再试';
+        if (userRes.status === 401 || userRes.status === 403) msg = 'X 登录态可能失效了，刷新 x.com 后再试';
+        return { ok: false, status: userRes.status, error: msg };
+      }
+      const base = parseProfileUser(userRes.json);
+      if (!base) return { ok: false, error: '没读到账号资料，X 接口结构可能变了' };
+
+      // 2) 近期帖子：UserTweets
+      let tweets = [];
+      let tweetsError = '';
+      if (base.restId) {
+        const tweetSpec = gqlUrl('UserTweets', {
+          userId: base.restId,
+          count: 40,
+          includePromotedContent: false,
+          withQuickPromoteEligibilityTweetFields: false,
+          withVoice: true,
+          withV2Timeline: true,
+        });
+        if (tweetSpec) {
+          const twRes = await xRequest(tweetSpec.url, { method: 'GET' });
+          if (twRes.ok && twRes.json) tweets = parseProfileTweets(twRes.json, base.handle);
+          else tweetsError = '帖子列表暂时没读到（HTTP ' + twRes.status + '）';
+        } else {
+          tweetsError = '没定位到 X 的帖子接口，刷新 X 页面后再试';
+        }
+      } else {
+        tweetsError = '没读到账号 ID，无法读取帖子';
+      }
+
+      return {
+        ok: true,
+        handle: base.handle,
+        name: base.name,
+        avatar: base.avatar,
+        bio: base.bio,
+        location: base.location,
+        joined: base.joined,
+        followers: base.followers,
+        following: base.following,
+        tweets,
+        myHandle: name,
+        isSelf: base.handle.toLowerCase() === name.toLowerCase(),
+        source: 'api',
+        tweetsError,
+      };
+    } catch (e) {
+      return { ok: false, error: String((e && e.message) || e) };
+    }
+  }
+
   /* ---------------------------------------------------------------- X Grok 免 Key 调用 */
   function grokBody(prompt) {
     return JSON.stringify({
@@ -737,6 +901,8 @@
         data = await replyTweet(params && params.tweetId, params && params.text);
       } else if (method === 'followUser') {
         data = await followUser(params && params.screenName);
+      } else if (method === 'fetchMyProfile') {
+        data = await fetchMyProfile(params && params.screenName);
       } else {
         return reply({ ok: false, error: 'unknown_method' });
       }
@@ -748,5 +914,25 @@
 
   installCreateTweetTap();
   document.documentElement.dataset.xinsightPage = '1';
-  window.__xinsightPageApi = { grok, rgFetch, tweetDetail, replyTweet, followUser, txIdFor, resetSigner };
+  window.__xinsightPageApi = {
+    grok,
+    rgFetch,
+    tweetDetail,
+    replyTweet,
+    followUser,
+    fetchMyProfile,
+    txIdFor,
+    resetSigner,
+  };
+
+  /* 供本地 Node 测试使用（浏览器里没有 module） */
+  if (typeof module !== 'undefined' && module.exports) {
+    module.exports = {
+      parseProfileUser,
+      profileTweetNode,
+      parseProfileTweets,
+      formatJoined,
+      fetchMyProfile,
+    };
+  }
 })();

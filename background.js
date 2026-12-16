@@ -673,6 +673,13 @@ if (IS_EXTENSION) {
         .catch(fail);
       return true;
     }
+    if (type === 'FETCH_MY_PROFILE') {
+      const tabId = sender && sender.tab && sender.tab.id;
+      fetchMyProfileViaTab(msg.payload, tabId)
+        .then((res) => sendResponse(res || { ok: false, error: '读取账号数据失败' }))
+        .catch(fail);
+      return true;
+    }
     if (type.indexOf('LLM_') === 0) {
       handleMessage(msg)
         .then((res) => sendResponse(res || { ok: false, error: '未知请求' }))
@@ -680,6 +687,35 @@ if (IS_EXTENSION) {
       return true;
     }
   });
+}
+
+/* 读取「我的」数据：借任意已登录 X 页面的会话调 X 自己的 GraphQL，无需打开个人主页 */
+async function fetchMyProfileViaTab(payload, tabId) {
+  const p = payload || {};
+  let tab = tabId ? { id: tabId } : null;
+  if (!tab) tab = await findXTab();
+  if (!tab || !tab.id) {
+    return { ok: false, error: '没找到打开的 X 页面，先打开 x.com 再试' };
+  }
+  let screenName = String(p.screenName || '').trim();
+  // 没传用户名时，先从页面读取当前登录账号
+  if (!screenName) {
+    const info = await sendToTab(tab.id, { type: 'PAGE_INFO' });
+    screenName = String((info && info.myHandle) || '').trim();
+  }
+  if (!screenName) {
+    return { ok: false, error: '没读到你的 X 用户名，刷新一下 X 页面再试' };
+  }
+  const res = await sendToTab(tab.id, {
+    type: 'PAGE_CALL',
+    method: 'fetchMyProfile',
+    params: { screenName },
+    timeout: 40000,
+  });
+  if (!res || !res.ok) {
+    return { ok: false, error: (res && res.error) || '读取账号数据失败，刷新 X 页面后再试' };
+  }
+  return res.data || { ok: false, error: '读取账号数据失败' };
 }
 
 /* 一键关注作者：通过页面主环境的 Follow 接口直接关注，成功则不再打开主页 */
@@ -761,6 +797,7 @@ if (typeof module !== 'undefined' && module.exports) {
     handleRGAction,
     sendReply,
     followAuthor,
+    fetchMyProfileViaTab,
     updateBadge,
   };
 }

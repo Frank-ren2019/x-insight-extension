@@ -647,7 +647,7 @@ function renderTimeline() {
   const ranked = R.rankRadar(state.radarPool, state.creatorProfile, { onlyRelevant: onlyRel, now: Date.now() }).slice(0, 12);
   $('radar-hint').textContent = state.creatorProfile
     ? '24h 热帖池 ' + state.radarPool.length + ' 条 · 已按你的领域标「相关」' + (onlyRel ? '（已过滤）' : '')
-    : '24h 热帖池 ' + state.radarPool.length + ' 条 · 打开一次你的 X 主页，就能按你的领域标出「相关」热帖';
+    : '24h 热帖池 ' + state.radarPool.length + ' 条 · 在「我的」刷新一次，就能按你的领域标出「相关」热帖';
 
   if (!ranked.length) {
     list.append(
@@ -1032,26 +1032,44 @@ function showCachedProfile(p) {
   renderProfile(p);
 }
 
+// 借任意已登录 X 页面的会话读自己的数据，不需要打开个人主页
+async function fetchProfileViaApi() {
+  try {
+    return await sendBg({
+      type: 'FETCH_MY_PROFILE',
+      payload: { screenName: state.page.myHandle || '' },
+    });
+  } catch (e) {
+    return { ok: false, error: (e && e.message) || String(e) };
+  }
+}
+
 async function refreshMineView() {
   const cached = await loadCachedProfile();
   if (cached) showCachedProfile(cached);
-  if (state.page.kind === 'profile') {
-    await grabMine();
-  } else if (cached) {
-    setStatus('mine-status', '当前页不是你的主页，显示的是上次读取的数据。打开你的主页后点「刷新」更新。', '');
-  } else {
-    $('mine-content').classList.add('hidden');
-    $('mine-empty').classList.remove('hidden');
-  }
+  // 任意 X 页面都能刷新；接口不可用时再按「当前是否主页」处理
+  await grabMine();
   updateHeaderAccount();
 }
 
 async function grabMine() {
-  const r = await tabGrab('GRAB_PROFILE');
-  if (!r || !r.ok || !r.handle) {
+  // 1) 优先走 X 会话接口（首页 / 探索 / 帖子页 / 通知页都可以）
+  let r = await fetchProfileViaApi();
+  let viaApi = Boolean(r && r.ok && r.handle);
+
+  // 2) 接口失败时，回退到当前页 DOM（仅在个人主页能拿到数据）
+  if (!viaApi) {
+    if (state.page.kind === 'profile') {
+      r = await tabGrab('GRAB_PROFILE');
+      viaApi = Boolean(r && r.ok && r.handle);
+    }
+  }
+
+  if (!viaApi) {
     if (state.profile && state.profile.handle) {
       showCachedProfile(state.profile);
-      setStatus('mine-status', '当前页没读到主页数据，显示的是上次读取的内容。', '');
+      const why = r && r.error ? r.error : '当前页不是你的主页';
+      setStatus('mine-status', why + '，显示的是上次读取的内容。可打开任意 X 页面后点「刷新」重试。', '');
     } else {
       state.profile = null;
       $('mine-content').classList.add('hidden');
@@ -1059,11 +1077,21 @@ async function grabMine() {
     }
     return;
   }
+
   state.profile = r;
   $('mine-empty').classList.add('hidden');
   $('mine-content').classList.remove('hidden');
   renderProfile(r);
-  setStatus('mine-status', r.isSelf ? '' : '这不是你的账号主页，只能看数据，不会保存为「我的」', r.isSelf ? '' : 'warn');
+  let note = '';
+  let noteKind = '';
+  if (!r.isSelf) {
+    note = '这不是你的账号主页，只能看数据，不会保存为「我的」';
+    noteKind = 'warn';
+  } else if (r.tweetsError) {
+    note = '资料已更新，但帖子列表没读到：' + r.tweetsError + '。可打开主页滚动后再点刷新。';
+    noteKind = 'warn';
+  }
+  setStatus('mine-status', note, noteKind);
 
   if (r.isSelf) {
     await storageSet({ myProfile: r });
@@ -1089,7 +1117,7 @@ async function runDiagnose() {
   }
   const p = state.profile;
   if (!p.tweets || !p.tweets.length) {
-    setStatus('mine-status', '没读到近期帖子数据，先在主页多往下滚一点再点「重新读取」', 'warn');
+    setStatus('mine-status', '没读到近期帖子数据，点「刷新」重试；仍失败可打开主页滚动后再刷新', 'warn');
     return;
   }
   setBusy(true);
@@ -1497,13 +1525,8 @@ function bind() {
   $('btn-mine-grab').addEventListener('click', grabMine);
   $('btn-diag').addEventListener('click', runDiagnose);
   $('btn-go-me').addEventListener('click', async () => {
-    const tab = await activeTab();
-    if (!tab || !tab.id) return;
-    if (state.page.myHandle) {
-      tabsUpdate(tab.id, { url: 'https://x.com/' + state.page.myHandle });
-    } else {
-      setStatus('mine-status', '没找到你的用户名，手动打开 x.com/你的用户名 即可', 'warn');
-    }
+    // 任意 X 页面直接读，无需跳主页；缓存也能在失败时兜底
+    await grabMine();
   });
 
   const openExternal = (id, url) => {
