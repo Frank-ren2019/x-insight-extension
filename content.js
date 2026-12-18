@@ -12,7 +12,7 @@
  * 只读 DOM，不发任何网络请求。
  */
 (() => {
-  const VERSION = '0.3.7';
+  const VERSION = '0.3.9';
   // 同版本脚本被重复注入时（manifest + 兜底注入），只补齐挂载，不重复绑定消息监听
   const ALREADY_LOADED = window.__xinsightContentLoaded === VERSION;
   window.__xinsightContentLoaded = VERSION;

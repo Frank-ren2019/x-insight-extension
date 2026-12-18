@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "X 灵感雷达 · 拆解与热点",
   "short_name": "X 灵感雷达",
-  "version": "0.3.8",
+  "version": "0.3.9",
   "description": "在 X 侧栏拆解帖子、追踪热帖、管理灵感，并巡检未回复评论、起草回复。数据仅存本机。",
   "minimum_chrome_version": "116",
   "icons": {

@@ -419,6 +419,7 @@ async function handleMessage(msg) {
 
 /* ---------------------------------------------------------------- 评论区回复巡检 */
 const RG_ALARM = 'xinsight-reply-guard';
+const PROFILE_ALARM = 'xinsight-profile-sync';
 let rgRunning = false;
 
 async function getRG() {
@@ -611,11 +612,13 @@ async function maybeAutoScan() {
 if (IS_EXTENSION) {
   const onBoot = () => {
     ensureRGAlarm();
+    ensureProfileAlarm();
     refreshBadge();
   };
   chrome.runtime.onInstalled.addListener(onBoot);
   chrome.runtime.onStartup.addListener(onBoot);
   ensureRGAlarm();
+  ensureProfileAlarm();
   refreshBadge();
   if (chrome.action && chrome.action.onClicked) {
     chrome.action.onClicked.addListener((tab) => {
@@ -624,7 +627,9 @@ if (IS_EXTENSION) {
   }
   if (chrome.alarms && chrome.alarms.onAlarm) {
     chrome.alarms.onAlarm.addListener((alarm) => {
-      if (alarm && alarm.name === RG_ALARM) maybeAutoScan();
+      if (!alarm) return;
+      if (alarm.name === RG_ALARM) maybeAutoScan();
+      else if (alarm.name === PROFILE_ALARM) syncMyProfile();
     });
   }
   chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
@@ -718,6 +723,44 @@ async function fetchMyProfileViaTab(payload, tabId) {
   return res.data || { ok: false, error: '读取账号数据失败' };
 }
 
+/* 定时自动同步「我的」数据：有已登录 X 页面时每 15 分钟拉一次，写回本地缓存 */
+function ensureProfileAlarm() {
+  try {
+    if (chrome.alarms && chrome.alarms.create) chrome.alarms.create(PROFILE_ALARM, { periodInMinutes: 15 });
+  } catch (e) { /* 忽略 */ }
+}
+
+async function syncMyProfile() {
+  try {
+    const tab = await findXTab();
+    if (!tab || !tab.id) return { ok: false, skipped: 'no_tab' };
+    const stored = await chrome.storage.local.get('myProfile');
+    const prev = stored && stored.myProfile;
+    // 10 分钟内刚同步过（手动刷新 / 面板刚拉过）就跳过，避免无谓请求
+    if (prev && prev.fetchedAt && Date.now() - prev.fetchedAt < 10 * 60 * 1000) {
+      return { ok: true, skipped: 'fresh' };
+    }
+    const r = await fetchMyProfileViaTab({}, tab.id);
+    if (!r || !r.ok || !r.handle || !r.isSelf) {
+      return { ok: false, error: (r && r.error) || '读取账号数据失败' };
+    }
+    r.fetchedAt = Date.now();
+    const patch = { myProfile: r };
+    if (Array.isArray(r.tweets) && r.tweets.length) {
+      patch.myPosts = r.tweets.slice(0, 60).map((t) => ({
+        text: t.text,
+        created_at: t.created_at,
+        url: t.url,
+        metrics: t.metrics,
+      }));
+    }
+    await chrome.storage.local.set(patch);
+    return { ok: true, profile: r };
+  } catch (e) {
+    return { ok: false, error: String((e && e.message) || e) };
+  }
+}
+
 /* 一键关注作者：通过页面主环境的 Follow 接口直接关注，成功则不再打开主页 */
 async function followAuthor(payload, tabId) {
   const p = payload || {};
@@ -798,6 +841,7 @@ if (typeof module !== 'undefined' && module.exports) {
     sendReply,
     followAuthor,
     fetchMyProfileViaTab,
+    syncMyProfile,
     updateBadge,
   };
 }

@@ -1033,6 +1033,10 @@ function showCachedProfile(p) {
 }
 
 // 借任意已登录 X 页面的会话读自己的数据，不需要打开个人主页
+const PROFILE_TTL_MS = 10 * 60 * 1000; // 10 分钟内的缓存视为新鲜，不重复请求
+let mineSyncPromise = null;
+let mineAutoTimer = null;
+
 async function fetchProfileViaApi() {
   try {
     return await sendBg({
@@ -1044,69 +1048,159 @@ async function fetchProfileViaApi() {
   }
 }
 
-async function refreshMineView() {
+function profileSyncLabel(p) {
+  const ts = p && p.fetchedAt;
+  if (!ts) return '';
+  const d = new Date(ts);
+  if (Number.isNaN(d.getTime())) return '';
+  const pad = (x) => String(x).padStart(2, '0');
+  const today = new Date();
+  const sameDay = d.getFullYear() === today.getFullYear() && d.getMonth() === today.getMonth() && d.getDate() === today.getDate();
+  return (sameDay ? '' : pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + ' ') + pad(d.getHours()) + ':' + pad(d.getMinutes());
+}
+
+function setMineBusy(busy) {
+  const grab = $('btn-mine-grab');
+  if (grab) {
+    if (!grab.dataset.label) grab.dataset.label = grab.textContent;
+    grab.textContent = busy ? '刷新中…' : grab.dataset.label;
+    grab.disabled = Boolean(busy);
+  }
+  const go = $('btn-go-me');
+  if (go) {
+    if (!go.dataset.label) go.dataset.label = go.textContent;
+    go.textContent = busy ? '读取中…' : go.dataset.label;
+    go.disabled = Boolean(busy);
+  }
+}
+
+async function refreshMineView(opts) {
+  const o = opts || {};
   const cached = await loadCachedProfile();
-  if (cached) showCachedProfile(cached);
-  // 任意 X 页面都能刷新；接口不可用时再按「当前是否主页」处理
-  await grabMine();
+  if (cached) {
+    showCachedProfile(cached);
+    const age = cached.fetchedAt ? Date.now() - cached.fetchedAt : Infinity;
+    if (!o.force && age < PROFILE_TTL_MS) {
+      const label = profileSyncLabel(cached);
+      if (label && !o.quiet) setStatus('mine-status', '已同步 · ' + label, '');
+      updateHeaderAccount();
+      return;
+    }
+  }
+  // 任意 X 页面都能刷新；接口不可用时再按「当前是否主页」回退 DOM
+  await grabMine({ auto: Boolean(cached) && !o.force, quiet: o.quiet, force: o.force });
   updateHeaderAccount();
 }
 
-async function grabMine() {
-  // 1) 优先走 X 会话接口（首页 / 探索 / 帖子页 / 通知页都可以）
-  let r = await fetchProfileViaApi();
-  let viaApi = Boolean(r && r.ok && r.handle);
+async function grabMine(opts) {
+  const o = opts || {};
+  if (mineSyncPromise) {
+    if (o.manual) setStatus('mine-status', '正在同步账号数据，请稍候…', '');
+    return mineSyncPromise;
+  }
+  mineSyncPromise = (async () => {
+    const hadCache = Boolean(state.profile && state.profile.handle);
+    setMineBusy(true);
+    if (o.manual || !hadCache) setStatus('mine-status', '正在读取账号数据…', '');
+    else if (!o.quiet) setStatus('mine-status', '正在同步最新数据…', '');
+    try {
+      // 1) 优先走 X 会话接口（首页 / 探索 / 帖子页 / 通知页都可以）
+      let r = await fetchProfileViaApi();
+      let viaApi = Boolean(r && r.ok && r.handle);
 
-  // 2) 接口失败时，回退到当前页 DOM（仅在个人主页能拿到数据）
-  if (!viaApi) {
-    if (state.page.kind === 'profile') {
-      r = await tabGrab('GRAB_PROFILE');
-      viaApi = Boolean(r && r.ok && r.handle);
+      // 2) 接口失败时，回退到当前页 DOM（仅在个人主页能拿到数据）
+      if (!viaApi) {
+        if (state.page.kind === 'profile') {
+          r = await tabGrab('GRAB_PROFILE');
+          viaApi = Boolean(r && r.ok && r.handle);
+        }
+      }
+
+      if (!viaApi) {
+        const why = (r && r.error) || '没读到账号数据';
+        if (state.profile && state.profile.handle) {
+          showCachedProfile(state.profile);
+          const label = profileSyncLabel(state.profile);
+          if (o.auto && !o.manual) {
+            // 自动同步失败不刷长错误，安静保留缓存
+            setStatus('mine-status', '自动同步失败' + (label ? '，仍显示 ' + label + ' 的数据' : '，显示的是上次读取的内容'), '');
+          } else {
+            setStatus(
+              'mine-status',
+              '同步失败：' + why + (label ? '（显示 ' + label + ' 上次同步的内容）' : '（显示的是上次读取的内容）'),
+              'warn'
+            );
+          }
+        } else {
+          state.profile = null;
+          $('mine-content').classList.add('hidden');
+          $('mine-empty').classList.remove('hidden');
+          setStatus('mine-status', why, 'warn');
+        }
+        return;
+      }
+
+      r.fetchedAt = Date.now();
+      state.profile = r;
+      $('mine-empty').classList.add('hidden');
+      $('mine-content').classList.remove('hidden');
+      renderProfile(r);
+      let note = '';
+      let noteKind = '';
+      if (!r.isSelf) {
+        note = '这不是你的账号主页，只能看数据，不会保存为「我的」';
+        noteKind = 'warn';
+      } else if (r.tweetsError) {
+        note = '资料已更新，但帖子列表没读到：' + r.tweetsError + '。稍后会自动重试，也可以点「刷新」。';
+        noteKind = 'warn';
+      } else {
+        note = (o.auto && !o.manual ? '已自动同步 · ' : '已刷新 · ') + profileSyncLabel(r);
+      }
+      setStatus('mine-status', note, noteKind);
+
+      if (r.isSelf) {
+        await storageSet({ myProfile: r });
+        if (Array.isArray(r.tweets) && r.tweets.length) {
+          state.myPosts = r.tweets.slice(0, 60).map((t) => ({
+            text: t.text,
+            created_at: t.created_at,
+            url: t.url,
+            metrics: t.metrics,
+          }));
+          state.creatorProfile = R.extractProfile(state.myPosts);
+          await storageSet({ myPosts: state.myPosts });
+          if (state.tab === 'hot') renderTimeline();
+        }
+      }
+    } catch (e) {
+      if (state.profile && state.profile.handle) {
+        showCachedProfile(state.profile);
+        setStatus('mine-status', '同步失败：' + ((e && e.message) || e) + '（显示上次同步的内容）', 'warn');
+      } else {
+        setStatus('mine-status', '读取账号数据失败：' + ((e && e.message) || e), 'warn');
+      }
+    } finally {
+      setMineBusy(false);
+      mineSyncPromise = null;
     }
-  }
+  })();
+  return mineSyncPromise;
+}
 
-  if (!viaApi) {
-    if (state.profile && state.profile.handle) {
-      showCachedProfile(state.profile);
-      const why = r && r.error ? r.error : '当前页不是你的主页';
-      setStatus('mine-status', why + '，显示的是上次读取的内容。可打开任意 X 页面后点「刷新」重试。', '');
-    } else {
-      state.profile = null;
-      $('mine-content').classList.add('hidden');
-      $('mine-empty').classList.remove('hidden');
-    }
-    return;
-  }
-
-  state.profile = r;
-  $('mine-empty').classList.add('hidden');
-  $('mine-content').classList.remove('hidden');
-  renderProfile(r);
-  let note = '';
-  let noteKind = '';
-  if (!r.isSelf) {
-    note = '这不是你的账号主页，只能看数据，不会保存为「我的」';
-    noteKind = 'warn';
-  } else if (r.tweetsError) {
-    note = '资料已更新，但帖子列表没读到：' + r.tweetsError + '。可打开主页滚动后再点刷新。';
-    noteKind = 'warn';
-  }
-  setStatus('mine-status', note, noteKind);
-
-  if (r.isSelf) {
-    await storageSet({ myProfile: r });
-    if (Array.isArray(r.tweets) && r.tweets.length) {
-      state.myPosts = r.tweets.slice(0, 60).map((t) => ({
-        text: t.text,
-        created_at: t.created_at,
-        url: t.url,
-        metrics: t.metrics,
-      }));
-      state.creatorProfile = R.extractProfile(state.myPosts);
-      await storageSet({ myPosts: state.myPosts });
-      if (state.tab === 'hot') renderTimeline();
-    }
-  }
+// 面板开着时每分钟检查一次：缓存超过 10 分钟就自动同步；后台也有 15 分钟一次的定时同步
+function startMineAutoSync() {
+  if (mineAutoTimer) clearInterval(mineAutoTimer);
+  const tick = () => {
+    if (state.tab !== 'mine' || mineSyncPromise) return;
+    const p = state.profile;
+    if (!p || !p.handle) return;
+    const age = p.fetchedAt ? Date.now() - p.fetchedAt : Infinity;
+    if (age >= PROFILE_TTL_MS) grabMine({ auto: true, quiet: true });
+  };
+  mineAutoTimer = setInterval(tick, 60 * 1000);
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') tick();
+  });
 }
 
 async function runDiagnose() {
@@ -1522,11 +1616,11 @@ function bind() {
     if (tab && tab.id) tabsUpdate(tab.id, { url: 'https://x.com/explore/tabs/trending' });
   });
 
-  $('btn-mine-grab').addEventListener('click', grabMine);
+  $('btn-mine-grab').addEventListener('click', () => grabMine({ manual: true }));
   $('btn-diag').addEventListener('click', runDiagnose);
   $('btn-go-me').addEventListener('click', async () => {
     // 任意 X 页面直接读，无需跳主页；缓存也能在失败时兜底
-    await grabMine();
+    await grabMine({ manual: true });
   });
 
   const openExternal = (id, url) => {
@@ -1606,6 +1700,25 @@ function bind() {
           updateReplyBadge();
           if (state.tab === 'reply') renderReply();
         }
+        // 后台定时同步写回了更新的「我的」数据：面板开着时即时刷新
+        if (changes.myProfile && changes.myProfile.newValue && changes.myProfile.newValue.handle) {
+          const np = changes.myProfile.newValue;
+          const curTs = (state.profile && state.profile.fetchedAt) || 0;
+          if ((np.fetchedAt || 0) > curTs) {
+            state.profile = np;
+            if (state.tab === 'mine') {
+              showCachedProfile(np);
+              const label = profileSyncLabel(np);
+              if (label) setStatus('mine-status', '已自动同步 · ' + label, '');
+            }
+            updateHeaderAccount();
+          }
+        }
+        if (changes.myPosts && Array.isArray(changes.myPosts.newValue)) {
+          state.myPosts = changes.myPosts.newValue;
+          state.creatorProfile = R.extractProfile(state.myPosts);
+          if (state.tab === 'hot') renderTimeline();
+        }
       });
     }
 
@@ -1644,6 +1757,7 @@ async function init() {
   document.querySelectorAll('.tab').forEach((b) => b.classList.toggle('active', b.dataset.tab === 'mine'));
   showTabView('mine');
   await refreshCurrentTab();
+  startMineAutoSync();
   if (!hasKey()) openSettings('');
   if (IN_PAGE && window.parent !== window) {
     try {

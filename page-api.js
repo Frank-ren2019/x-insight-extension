@@ -227,12 +227,19 @@
     };
     if (tx) headers['x-client-transaction-id'] = tx;
     if (o.body) headers['content-type'] = 'application/json';
-    const res = await window.fetch.call(window, url, {
-      method,
-      credentials: 'include',
-      headers,
-      body: o.body || undefined,
-    });
+    const res = await (async () => {
+      internalFetchDepth++;
+      try {
+        return await window.fetch.call(window, url, {
+          method,
+          credentials: 'include',
+          headers,
+          body: o.body || undefined,
+        });
+      } finally {
+        internalFetchDepth--;
+      }
+    })();
     const text = await res.text();
     let json = null;
     try {
@@ -244,30 +251,115 @@
   }
 
   /* ---------------------------------------------------------------- GraphQL 接口定位 */
+  // 页面自己请求过的 GraphQL 接口（含真实 queryId / features / fieldToggles），优先复用
+  const capturedOps = {};
+  let internalFetchDepth = 0; // 扩展自己的请求不记入 capture，避免把自造的 features 当成 X 的真实值
+
+  function captureGqlRequest(url, method, body) {
+    try {
+      const u = String(url || '');
+      if (u.indexOf('/graphql/') < 0) return;
+      let parsed;
+      try {
+        parsed = new URL(u, location.origin);
+      } catch (e) {
+        return;
+      }
+      const m = parsed.pathname.match(/\/graphql\/([^/]+)\/([^/]+)$/);
+      if (!m) return;
+      const opName = m[2];
+      let features = null;
+      let fieldToggles = null;
+      try {
+        const f = parsed.searchParams.get('features');
+        if (f) features = JSON.parse(f);
+      } catch (e) { /* 忽略 */ }
+      try {
+        const ft = parsed.searchParams.get('fieldToggles');
+        if (ft) fieldToggles = JSON.parse(ft);
+      } catch (e) { /* 忽略 */ }
+      if (!features && body) {
+        try {
+          const b = typeof body === 'string' ? JSON.parse(body) : body;
+          if (b && b.features && typeof b.features === 'object') features = b.features;
+          if (b && b.fieldToggles && typeof b.fieldToggles === 'object') fieldToggles = b.fieldToggles;
+        } catch (e) { /* 忽略 */ }
+      }
+      capturedOps[opName] = {
+        queryId: m[1],
+        origin: parsed.origin,
+        prefix: '/i/api/graphql',
+        featureKeys: features ? Object.keys(features) : [],
+        fieldToggleKeys: fieldToggles ? Object.keys(fieldToggles) : [],
+        features: features || null,
+        fieldToggles: fieldToggles || null,
+      };
+    } catch (e) { /* 忽略 */ }
+  }
+
   function opFromModule(fn, src) {
     const m = { exports: {} };
+    const fakeReq = function () { return {}; };
+    fakeReq.d = (target, defs) => {
+      if (!target || !defs) return;
+      for (const k of Object.keys(defs)) {
+        if (Object.prototype.hasOwnProperty.call(target, k)) continue;
+        try {
+          Object.defineProperty(target, k, { enumerable: true, get: defs[k] });
+        } catch (e) { /* 忽略 */ }
+      }
+    };
+    fakeReq.r = (target) => {
+      try {
+        if (typeof Symbol !== 'undefined' && Symbol.toStringTag) {
+          Object.defineProperty(target, Symbol.toStringTag, { value: 'Module' });
+        }
+        Object.defineProperty(target, '__esModule', { value: true });
+      } catch (e) { /* 忽略 */ }
+    };
+    fakeReq.o = (obj, prop) => Object.prototype.hasOwnProperty.call(obj, prop);
+    fakeReq.n = (mod) => {
+      const getter = mod && mod.__esModule ? () => mod.default : () => mod;
+      getter.a = getter;
+      return getter;
+    };
     try {
       // X 的 GraphQL 接口定义模块形如 (module, exports, require)，直接调用拿导出，失败再走正则兜底
-      fn(m, m.exports, () => ({}));
+      fn(m, m.exports, fakeReq);
     } catch (e) { /* 忽略 */ }
     const exp = m.exports || {};
     if (exp.queryId) {
+      const features = exp.features && typeof exp.features === 'object' ? exp.features : null;
+      const fieldToggles = exp.fieldToggles && typeof exp.fieldToggles === 'object' ? exp.fieldToggles : null;
+      const featureKeys = exp.metadata && Array.isArray(exp.metadata.featureSwitches)
+        ? exp.metadata.featureSwitches
+        : Object.keys(features || {});
+      const fieldToggleKeys = exp.metadata && Array.isArray(exp.metadata.fieldToggles)
+        ? exp.metadata.fieldToggles
+        : Object.keys(fieldToggles || {});
       return {
         queryId: String(exp.queryId),
         origin: location.origin,
         prefix: '/i/api/graphql',
-        featureKeys: exp.metadata && Array.isArray(exp.metadata.featureSwitches) ? exp.metadata.featureSwitches : Object.keys(exp.features || {}),
-        fieldToggleKeys: exp.metadata && Array.isArray(exp.metadata.fieldToggles) ? exp.metadata.fieldToggles : [],
+        featureKeys,
+        fieldToggleKeys,
+        features,
+        fieldToggles,
       };
     }
     const q = src.match(/queryId\s*:\s*["']([A-Za-z0-9_-]{10,})["']/);
     if (q) {
-      return { queryId: q[1], origin: location.origin, prefix: '/i/api/graphql', featureKeys: [], fieldToggleKeys: [] };
+      return { queryId: q[1], origin: location.origin, prefix: '/i/api/graphql', featureKeys: [], fieldToggleKeys: [], features: null, fieldToggles: null };
     }
     return null;
   }
 
   function findGqlOp(opName) {
+    // 0. 页面自己刚发过的同接口请求，queryId / features 最准确
+    if (capturedOps[opName] && capturedOps[opName].queryId) {
+      return Object.assign({}, capturedOps[opName]);
+    }
+
     // 1. 最近加载过的同接口资源，直接复用它的 queryId 和 features
     try {
       const entries = performance.getEntriesByType('resource') || [];
@@ -282,20 +374,22 @@
         }
         const m = u.pathname.match(/\/graphql\/([^/]+)\/([^/]+)/);
         if (!m || m[2] !== opName) continue;
-        const featureKeys = [];
-        const fieldToggleKeys = [];
+        let features = null;
+        let fieldToggles = null;
         try {
-          for (const k of Object.keys(JSON.parse(u.searchParams.get('features') || '{}'))) featureKeys.push(k);
+          features = JSON.parse(u.searchParams.get('features') || 'null');
         } catch (e) { /* 忽略 */ }
         try {
-          for (const k of Object.keys(JSON.parse(u.searchParams.get('fieldToggles') || '{}'))) fieldToggleKeys.push(k);
+          fieldToggles = JSON.parse(u.searchParams.get('fieldToggles') || 'null');
         } catch (e) { /* 忽略 */ }
         return {
           queryId: m[1],
           origin: u.origin,
           prefix: u.pathname.indexOf('/i/api/') === 0 ? '/i/api/graphql' : '/graphql',
-          featureKeys,
-          fieldToggleKeys,
+          featureKeys: features ? Object.keys(features) : [],
+          fieldToggleKeys: fieldToggles ? Object.keys(fieldToggles) : [],
+          features,
+          fieldToggles,
         };
       }
     } catch (e) { /* 忽略 */ }
@@ -325,7 +419,7 @@
   function gqlUrl(opName, variables) {
     const op = findGqlOp(opName);
     if (!op || !op.queryId) return null;
-    const features = Object.assign({}, GQL_FEATURES);
+    const features = Object.assign({}, GQL_FEATURES, op.features || {});
     for (const k of op.featureKeys || []) {
       if (!Object.prototype.hasOwnProperty.call(features, k)) features[k] = true;
     }
@@ -333,7 +427,9 @@
       variables: JSON.stringify(variables || {}),
       features: JSON.stringify(features),
     });
-    if (op.fieldToggleKeys && op.fieldToggleKeys.length) {
+    if (op.fieldToggles && typeof op.fieldToggles === 'object' && Object.keys(op.fieldToggles).length) {
+      qs.set('fieldToggles', JSON.stringify(op.fieldToggles));
+    } else if (op.fieldToggleKeys && op.fieldToggleKeys.length) {
       const ft = {};
       for (const k of op.fieldToggleKeys) ft[k] = false;
       qs.set('fieldToggles', JSON.stringify(ft));
@@ -444,7 +540,10 @@
             const url = typeof input === 'string' ? input : input && input.url;
             const method = (init && init.method) || (input && input.method) || 'GET';
             const body = init && typeof init.body === 'string' ? init.body : null;
-            if (url && String(url).indexOf('/CreateTweet') >= 0) captureCreateTweet(url, method, body);
+            if (!internalFetchDepth) {
+              if (url && String(url).indexOf('/CreateTweet') >= 0) captureCreateTweet(url, method, body);
+              if (url && String(url).indexOf('/graphql/') >= 0) captureGqlRequest(url, method, body);
+            }
           } catch (e) { /* 忽略 */ }
           return origFetch.apply(this, arguments);
         };
@@ -461,6 +560,7 @@
           try {
             const info = this.__xinsightCT;
             if (info && info.url.indexOf('/CreateTweet') >= 0) captureCreateTweet(info.url, info.method, typeof body === 'string' ? body : null);
+            if (info && info.url.indexOf('/graphql/') >= 0) captureGqlRequest(info.url, info.method, typeof body === 'string' ? body : null);
           } catch (e) { /* 忽略 */ }
           return origSend.apply(this, arguments);
         };
@@ -610,24 +710,27 @@
     return s;
   }
 
-  // UserByScreenName 的 data.user.result → 资料字段
+  // UserByScreenName 的 data.user.result → 资料字段（兼容 legacy 与新版 core/avatar 结构）
   function parseProfileUser(json) {
     const root = json && json.data && json.data.user && json.data.user.result;
     if (!root) return null;
     const r = root.tweet && root.tweet.rest_id ? root.tweet : root;
     const legacy = r.legacy || {};
-    const handle = String(legacy.screen_name || '').trim();
+    const core = r.core || {};
+    const avatarObj = r.avatar || {};
+    const handle = String(legacy.screen_name || core.screen_name || '').trim();
     if (!handle) return null;
+    const avatarRaw = String(legacy.profile_image_url_https || avatarObj.image_url || '');
     return {
       handle,
       restId: String(r.rest_id || legacy.id_str || ''),
-      name: String(legacy.name || handle),
-      bio: String(legacy.description || ''),
-      location: String(legacy.location || ''),
-      joined: formatJoined(legacy.created_at),
-      followers: Number(legacy.followers_count) || 0,
-      following: Number(legacy.friends_count) || 0,
-      avatar: String(legacy.profile_image_url_https || '').replace(
+      name: String(legacy.name || core.name || handle),
+      bio: String(legacy.description || core.description || ''),
+      location: String(legacy.location || core.location || ''),
+      joined: formatJoined(legacy.created_at || core.created_at),
+      followers: Number(legacy.followers_count != null ? legacy.followers_count : core.followers_count) || 0,
+      following: Number(legacy.friends_count != null ? legacy.friends_count : core.friends_count) || 0,
+      avatar: avatarRaw.replace(
         /_normal(\.(jpg|jpeg|png|gif|webp))$/i,
         '_400x400$1'
       ),
@@ -696,6 +799,16 @@
     return out.slice(0, 40);
   }
 
+  function firstGqlError(json) {
+    try {
+      if (json && Array.isArray(json.errors) && json.errors.length) {
+        const m = json.errors.map((e) => e && e.message).filter(Boolean)[0];
+        if (m) return String(m).slice(0, 160);
+      }
+    } catch (e) { /* 忽略 */ }
+    return '';
+  }
+
   /* ---------------------------------------------------------------- 读取「我的」资料（任意已登录 X 页面） */
   async function fetchMyProfile(screenName) {
     const name = String(screenName || '').replace(/^@/, '').trim();
@@ -704,35 +817,52 @@
     if (!ct0) return { ok: false, error: '没检测到 X 登录会话，请先登录 x.com' };
     try {
       // 1) 资料：UserByScreenName
-      const userSpec = gqlUrl('UserByScreenName', {
-        screen_name: name,
-        withSafetyModeUserFields: true,
-      });
+      const userVars = { screen_name: name, withSafetyModeUserFields: true };
+      let userSpec = gqlUrl('UserByScreenName', userVars);
       if (!userSpec) return { ok: false, error: '没定位到 X 的用户资料接口，刷新 X 页面后再试' };
-      const userRes = await xRequest(userSpec.url, { method: 'GET' });
+      let userRes = await xRequest(userSpec.url, { method: 'GET' });
+      if (userRes.status === 404) {
+        resetSigner();
+        userSpec = gqlUrl('UserByScreenName', userVars);
+        if (userSpec) userRes = await xRequest(userSpec.url, { method: 'GET' });
+      }
       if (!userRes.ok) {
         let msg = '读取账号资料失败（HTTP ' + userRes.status + '）';
+        const gqlErr = firstGqlError(userRes.json);
+        if (gqlErr) msg = '读取账号资料失败：' + gqlErr;
         if (userRes.status === 429) msg = '读取太频繁，被 X 限流了，稍后再试';
         if (userRes.status === 401 || userRes.status === 403) msg = 'X 登录态可能失效了，刷新 x.com 后再试';
         return { ok: false, status: userRes.status, error: msg };
       }
       const base = parseProfileUser(userRes.json);
-      if (!base) return { ok: false, error: '没读到账号资料，X 接口结构可能变了' };
+      if (!base) {
+        const gqlErr = firstGqlError(userRes.json);
+        return {
+          ok: false,
+          error: gqlErr ? '没读到账号资料：' + gqlErr : '没读到账号资料，X 返回的数据结构和预期不一致',
+        };
+      }
 
       // 2) 近期帖子：UserTweets
       let tweets = [];
       let tweetsError = '';
       if (base.restId) {
-        const tweetSpec = gqlUrl('UserTweets', {
+        const tweetVars = {
           userId: base.restId,
           count: 40,
           includePromotedContent: false,
           withQuickPromoteEligibilityTweetFields: false,
           withVoice: true,
           withV2Timeline: true,
-        });
+        };
+        let tweetSpec = gqlUrl('UserTweets', tweetVars);
         if (tweetSpec) {
-          const twRes = await xRequest(tweetSpec.url, { method: 'GET' });
+          let twRes = await xRequest(tweetSpec.url, { method: 'GET' });
+          if (twRes.status === 404) {
+            resetSigner();
+            tweetSpec = gqlUrl('UserTweets', tweetVars);
+            if (tweetSpec) twRes = await xRequest(tweetSpec.url, { method: 'GET' });
+          }
           if (twRes.ok && twRes.json) tweets = parseProfileTweets(twRes.json, base.handle);
           else tweetsError = '帖子列表暂时没读到（HTTP ' + twRes.status + '）';
         } else {
