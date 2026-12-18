@@ -710,7 +710,9 @@
     return s;
   }
 
-  // UserByScreenName 的 data.user.result → 资料字段（兼容 legacy 与新版 core/avatar 结构）
+  // UserByScreenName 的 data.user.result → 资料字段
+  // 兼容两代结构：旧版全部在 legacy；2026 起 X 拆成 core / avatar / profile_bio /
+  // location / relationship_counts 等子对象且不再返回 legacy
   function parseProfileUser(json) {
     const root = json && json.data && json.data.user && json.data.user.result;
     if (!root) return null;
@@ -718,18 +720,30 @@
     const legacy = r.legacy || {};
     const core = r.core || {};
     const avatarObj = r.avatar || {};
+    const bioObj = r.profile_bio || {};
+    const rel = r.relationship_counts || {};
+    const locRaw = r.location;
+    const locNew = typeof locRaw === 'string' ? locRaw : String((locRaw && locRaw.location) || '');
     const handle = String(legacy.screen_name || core.screen_name || '').trim();
     if (!handle) return null;
     const avatarRaw = String(legacy.profile_image_url_https || avatarObj.image_url || '');
+    const firstNum = (...vals) => {
+      for (const v of vals) {
+        if (v === null || v === undefined || v === '') continue;
+        const n = Number(v);
+        if (Number.isFinite(n)) return n;
+      }
+      return 0;
+    };
     return {
       handle,
       restId: String(r.rest_id || legacy.id_str || ''),
       name: String(legacy.name || core.name || handle),
-      bio: String(legacy.description || core.description || ''),
-      location: String(legacy.location || core.location || ''),
+      bio: String(bioObj.description || legacy.description || core.description || ''),
+      location: String(locNew || legacy.location || core.location || ''),
       joined: formatJoined(legacy.created_at || core.created_at),
-      followers: Number(legacy.followers_count != null ? legacy.followers_count : core.followers_count) || 0,
-      following: Number(legacy.friends_count != null ? legacy.friends_count : core.friends_count) || 0,
+      followers: firstNum(rel.followers, legacy.followers_count, legacy.normal_followers_count, core.followers_count),
+      following: firstNum(rel.following, legacy.friends_count, core.friends_count),
       avatar: avatarRaw.replace(
         /_normal(\.(jpg|jpeg|png|gif|webp))$/i,
         '_400x400$1'
